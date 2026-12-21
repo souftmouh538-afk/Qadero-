@@ -1,0 +1,14 @@
+{
+  "name": "kadiro-bot",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.21.0",
+    "@napi-rs/canvas": "^0.1.65",
+    "express": "^4.21.1",
+    "ws3-fca": "^1.0.35"
+  }
+}
