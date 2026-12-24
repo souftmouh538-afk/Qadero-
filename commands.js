@@ -1,11 +1,9 @@
 const fs = require("fs");
 const path = require("path");
 const Jimp = require("jimp");
-const { GoogleGenerativeAI } = require("@google/generative-ai");
+const { smartDiscuss } = require("./persona");
 
 const OWNERS = ["61576502626671", "61592031057961"];
-const model = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "").getGenerativeModel({ model: "gemini-1.5-flash" });
-
 let db = { u: {}, g: {}, c: {} };
 if (fs.existsSync("./db.json")) try { db = JSON.parse(fs.readFileSync("./db.json", "utf8")); } catch (e) {}
 const save = () => fs.writeFileSync("./db.json", JSON.stringify(db));
@@ -15,7 +13,7 @@ const getU = (id, n = "بطل") => {
   if (n !== "بطل") db.u[id].n = n;
   return db.u[id];
 };
-const getG = (id) => (db.g[id] ||= { on: false, adm: [], game: null });
+const getG = (id) => (db.g[id] ||= { on: false, exposed: false, adm: [], game: null });
 const isKing = (id) => OWNERS.includes(String(id));
 const hist = {}, dmWarn = new Set();
 
@@ -41,15 +39,20 @@ const GAMES = {
   "!سؤال": { q: "عاصمة الجزائر؟", a: "الجزائر" }
 };
 const SHOP = { luck: ["بطاقة الحظ", 500], shield: ["درع الحماية", 800], rod: ["سنارة ذهبية", 2500], mask: ["قناع المافيا", 4000], dragon: ["تنين ناري", 15000], castle: ["قلعة ملكية", 50000], diamond: ["ماسة ملكية", 100000] };
+
 module.exports = async function handleMessage(api, ev) {
   if (!ev || ev.type !== "message" || !ev.body) return;
   const { threadID: tid, senderID: sid, body, messageID: mid, mentions } = ev;
   const msg = body.trim();
-  if (tid === sid) { if (!dmWarn.has(sid)) { dmWarn.add(sid); api.sendMessage("انا نخدم غير في القروبات، دخلني لقروبك", tid); } return; }
+  if (tid === sid) { if (!dmWarn.has(sid)) { dmWarn.add(sid); api.sendMessage("واش خويا، راني نقصر غير في القروبات.", tid); } return; }
 
   const g = getG(tid);
-  if (msg.toLowerCase() === "!bot on" && isKing(sid)) { g.on = true; save(); return api.sendMessage("قاديرو راهو هنا، واش كاين يا ملوك 👑", tid); }
-  if (msg.toLowerCase() === "!bot off" && isKing(sid)) { g.on = false; save(); return api.sendMessage("قاديرو راح يرقد، بصحتكم", tid); }
+  if (msg.toLowerCase() === "!bot on" && isKing(sid)) { g.on = true; save(); return api.sendMessage("السلام عليكم يا جماعة، واش راكم؟", tid); }
+  if (msg.toLowerCase() === "!bot off" && isKing(sid)) { g.on = false; save(); return; }
+  if (msg === "!افضح" && isKing(sid)) {
+    g.exposed = !g.exposed; save();
+    return api.sendMessage(g.exposed ? "🎭 خلاص كشفتوني! أنا بوت قاديرو الذكي، اكتبو !help وشوفو اللعب 👑🔥" : "🤫 رجعت للهدوء تاعي...", tid);
+  }
   if (!g.on) return;
 
   let name = "بطل";
@@ -57,8 +60,22 @@ module.exports = async function handleMessage(api, ev) {
   const u = getU(sid, name), now = Date.now();
 
   (hist[tid] ||= []).push(`${name}: ${msg}`);
-  if (hist[tid].length > 5) hist[tid].shift();
+  if (hist[tid].length > 6) hist[tid].shift();
 
+  // وضع التخفي البشري (قبل الفضح)
+  if (!g.exposed) {
+    if (msg.startsWith("!")) return; // تجاهل أي أمر بوت لكي لا ينكشف
+    const isEmoji = /^[\p{Emoji}\s]+$/u.test(msg) && !/^\d+$/.test(msg);
+    try {
+      const reply = await smartDiscuss(hist[tid], name, msg, isEmoji);
+      if (reply) {
+        if (isEmoji) api.setMessageReaction([...msg][0], mid, () => {}, true);
+        return api.sendMessage(reply, tid);
+      }
+    } catch (e) {}
+    return;
+  }
+    // وضع الألعاب والملك (بعد الفضح بأمر !افضح)
   if (g.game && msg.includes(g.game.a)) { g.game = null; u.w += 250; u.xp += 25; save(); return api.sendMessage(`🎉 برافو يا ${name}! ربحت 250 عملة 🔥`, tid); }
 
   if (now - u.mx > 30000) {
@@ -68,19 +85,10 @@ module.exports = async function handleMessage(api, ev) {
     save();
   }
 
-  if (/^[\p{Emoji}\s]+$/u.test(msg) && !/^\d+$/.test(msg) && process.env.GEMINI_API_KEY) {
-    try {
-      api.setMessageReaction([...msg][0], mid, () => {}, true);
-      const r = await model.generateContent(`أنت قاديرو، ملك جزائري مرح تتكلم بالدارجة الجزائرية فقط ولا تقول أبداً أنك ذكاء اصطناعي. السياق:\n${hist[tid].join("\n")}\nأرسل "${name}" الإيموجي "${msg}". رد بجملة قصيرة مضحكة بالدارجة.`);
-      const rw = Math.floor(Math.random() * 20) + 5; u.w += rw; save();
-      return api.sendMessage(`${r.response.text()}\n(+${rw} عملة 🪙)`, tid);
-    } catch (e) {}
-  }
-
   const args = msg.split(/\s+/), cmd = args[0].toLowerCase(), target = Object.keys(mentions || {})[0];
   if (u.jail > now && cmd !== "!escape" && cmd !== "!help" && cmd.startsWith("!")) return api.sendMessage(`🚓 راك في الحبس عند قاديرو! بقاتلك ${Math.ceil((u.jail - now) / 60000)} دقايق، جرب !escape 😂`, tid);
 
-  if (cmd === "!help") return api.sendMessage("👑 قائمة قاديرو:\n💰 !daily | !work | !balance | !deposit | !withdraw | !shop | !buy\n🎮 !خمن | !رتب | !لغز | !ايموجي | !مثل | !سرعة | !سؤال | !fish\n⚔️ !attack @ | !battle @ <رهان> | !escape\n🏰 !clan create | !clan join | !clan info | !clan bank | !clan war\n💍 !marry @ | !friend @ | !profile | !leaderboard\n⚙️ !bot on | !bot off | !admin add @ | !admin remove @", tid);
+  if (cmd === "!help") return api.sendMessage("👑 قائمة قاديرو:\n💰 !daily | !work | !balance | !deposit | !withdraw | !shop | !buy\n🎮 !خمن | !رتب | !لغز | !ايموجي | !مثل | !سرعة | !سؤال | !fish\n⚔️ !attack @ | !battle @ <رهان> | !escape\n🏰 !clan create | !clan join | !clan info | !clan bank | !clan war\n💍 !marry @ | !friend @ | !profile | !leaderboard\n⚙️ !bot on | !bot off | !افضح | !admin add @ | !admin remove @", tid);
   if (cmd === "!admin" && isKing(sid) && target) {
     if (args[1] === "add") { if (!g.adm.includes(target)) g.adm.push(target); save(); return api.sendMessage("تمت الترقية لآدمين 👑", tid); }
     if (args[1] === "remove") {
@@ -88,7 +96,7 @@ module.exports = async function handleMessage(api, ev) {
       g.adm = g.adm.filter(x => x !== target); save(); return api.sendMessage("تم تنحية الآدمين.", tid);
     }
   }
-    if (cmd === "!daily") {
+  if (cmd === "!daily") {
     if (now - u.d < 86400000) return api.sendMessage("ديجا ديت البونيس اليومي، أرجع غدوة 😂", tid);
     u.d = now; const a = u.it.includes("قلعة ملكية") ? 1500 : 500; u.w += a; save(); return api.sendMessage(`🎁 بصحتك! ديت ${a} عملة يومية 💰`, tid);
   }
