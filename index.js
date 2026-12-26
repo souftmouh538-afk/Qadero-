@@ -1,6 +1,6 @@
 const express = require("express");
 const fs = require("fs");
-const login = require("ws3-fca");
+const login = require("fca-mafiya");
 const handleMessage = require("./commands");
 
 process.on("unhandledRejection", (e) => console.error("⚠️", e?.error || e?.message || e));
