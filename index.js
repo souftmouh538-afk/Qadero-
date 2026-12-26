@@ -3,6 +3,9 @@ const fs = require("fs");
 const login = require("ws3-fca");
 const handleMessage = require("./commands");
 
+process.on("unhandledRejection", (e) => console.error("⚠️", e?.error || e?.message || e));
+process.on("uncaughtException", (e) => console.error("⚠️", e?.message || e));
+
 const app = express();
 app.use(express.urlencoded({ extended: true, limit: "5mb" }));
 const PORT = process.env.PORT || 3000;
