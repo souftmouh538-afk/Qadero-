@@ -18,8 +18,8 @@ app.get("/", (req, res) => {
 app.post("/cookie", (req, res) => {
   try {
     const raw = req.body.c.trim();
-    JSON.parse(raw);
-    fs.writeFileSync("./appstate.json", raw);
+    const parsed = JSON.parse(raw).map(c => ({ ...c, key: c.key || c.name, name: c.name || c.key }));
+    fs.writeFileSync("./appstate.json", JSON.stringify(parsed));
     res.send("<html dir='rtl'><body style='background:#0d0d14;color:#4ade80;text-align:center;padding:40px;font-family:sans-serif;'><h2>✅ تم حفظ الكود! ارجع للخلف وحدّث الصفحة</h2></body></html>");
     connectFB();
   } catch (e) { res.send("<h2 style='color:red;text-align:center'>❌ الكود غير صحيح أو ناقص!</h2>"); }
@@ -35,7 +35,7 @@ function connectFB() {
 
   login(opts, (err, api) => {
     if (err) {
-      status = `❌ فيسبوك منع الدخول بالباسورد (${err.error || "يحتاج AppState"}). استخدم الصندوق بالأسفل!`;
+      status = `❌ سبب الرفض: ${err.error || JSON.stringify(err)}`;
       return console.error("❌ Login Error:", err);
     }
     fs.writeFileSync("./appstate.json", JSON.stringify(api.getAppState()));
