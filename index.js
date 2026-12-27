@@ -39,9 +39,12 @@ function connectFB() {
       return console.error("❌ Login Error:", err);
     }
     fs.writeFileSync("./appstate.json", JSON.stringify(api.getAppState()));
-    api.setOptions({ listenEvents: true, selfListen: false });
+    api.setOptions({ listenEvents: true, selfListen: false, updatePresence: true, autoMarkRead: true });
     status = "✅ قاديرو متصل وجاهز في القروبات 24/7 👑";
-    api.listenMqtt((err, ev) => handleMessage(api, ev));
+    api.listenMqtt((err, ev) => {
+      if (err) return console.error(err);
+      handleMessage(api, ev);
+    });
   });
 }
 connectFB();
